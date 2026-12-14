@@ -6,11 +6,16 @@
 
 use std::{
     ffi::{c_char, c_void, CStr, CString},
+    pin::Pin,
     ptr,
     sync::Arc,
+    task::{Context, Poll},
+    thread,
 };
 
 use async_trait::async_trait;
+use futures_core::Stream;
+use tokio::sync::mpsc;
 
 use super::{worker, Backend, BackendSession, ResponseStream};
 use crate::{
@@ -32,6 +37,15 @@ extern "C" {
         top_p: f64,
         maximum_tokens: i32,
         output: *mut *mut c_char,
+        error: *mut *mut c_char,
+    ) -> i32;
+    fn rla_apple_session_stream(
+        session: *mut c_void,
+        temperature: f64,
+        top_p: f64,
+        maximum_tokens: i32,
+        context: *mut c_void,
+        callback: extern "C" fn(*mut c_void, *const c_char) -> i32,
         error: *mut *mut c_char,
     ) -> i32;
     fn rla_apple_session_cancel(session: *mut c_void);
@@ -176,11 +190,7 @@ impl BackendSession for AppleSession {
     }
 
     async fn generate(&self, config: GenerationConfig) -> Result<AiResponse> {
-        let temperature = config.temperature.map_or(-1.0, f64::from);
-        let top_p = config.top_p.map_or(-1.0, f64::from);
-        let maximum_tokens = config
-            .max_output_tokens
-            .map_or(-1, |value| i32::try_from(value).unwrap_or(i32::MAX));
+        let (temperature, top_p, maximum_tokens) = native_options(&config);
         let handle = self.handle.clone();
         let mut guard = CancelOnDrop {
             handle: self.handle.clone(),
@@ -204,12 +214,7 @@ impl BackendSession for AppleSession {
             if code == 0 {
                 Ok(AiResponse::text(take_string(output).unwrap_or_default()))
             } else {
-                let message = take_string(error);
-                if message.as_deref() == Some("CANCELLED") {
-                    Err(LocalAiError::Cancelled)
-                } else {
-                    Err(backend_error(message))
-                }
+                Err(native_error(take_string(error)))
             }
         })
         .await;
@@ -217,10 +222,45 @@ impl BackendSession for AppleSession {
         result
     }
 
-    async fn generate_stream(&self, _: GenerationConfig) -> Result<ResponseStream> {
-        Err(LocalAiError::UnsupportedCapability {
-            capability: "streaming",
-        })
+    async fn generate_stream(&self, config: GenerationConfig) -> Result<ResponseStream> {
+        let (temperature, top_p, maximum_tokens) = native_options(&config);
+        let (sender, receiver) = mpsc::channel(64);
+        let handle = self.handle.clone();
+        thread::Builder::new()
+            .name("rust_local_ai-apple-stream".into())
+            .spawn(move || {
+                let deltas = sender.clone();
+                let mut error = ptr::null_mut();
+                // SAFETY: `handle` keeps the session alive for the whole call.
+                // `context` points at `deltas`, which outlives the call, and
+                // Swift only uses it synchronously inside `deliver_delta`.
+                let code = unsafe {
+                    rla_apple_session_stream(
+                        handle.0,
+                        temperature,
+                        top_p,
+                        maximum_tokens,
+                        &deltas as *const DeltaSender as *mut c_void,
+                        deliver_delta,
+                        &mut error,
+                    )
+                };
+                if code != 0 {
+                    let error = native_error(take_string(error));
+                    // A receiver that is gone stopped the stream on purpose.
+                    if !(matches!(error, LocalAiError::Cancelled) && sender.is_closed()) {
+                        let _ = sender.blocking_send(Err(error));
+                    }
+                }
+            })
+            .map_err(|e| backend_error(Some(format!("failed to start stream thread: {e}"))))?;
+        Ok(Box::pin(ReceiverStream {
+            receiver,
+            cancel: CancelOnDrop {
+                handle: self.handle.clone(),
+                armed: true,
+            },
+        }))
     }
 
     async fn cancel(&self) -> Result<()> {
@@ -249,6 +289,64 @@ impl BackendSession for AppleSession {
     async fn close(&self) -> Result<()> {
         // Native ownership ends in Drop after the safe session becomes terminal.
         Ok(())
+    }
+}
+
+type DeltaSender = mpsc::Sender<Result<String>>;
+
+/// Called by Swift, synchronously, for each streamed text delta.
+extern "C" fn deliver_delta(context: *mut c_void, delta: *const c_char) -> i32 {
+    if context.is_null() || delta.is_null() {
+        return 1;
+    }
+    // SAFETY: `context` is the `DeltaSender` borrowed by the stream thread for
+    // the duration of `rla_apple_session_stream`; `delta` is a NUL-terminated
+    // string Swift keeps alive for this call.
+    let (sender, delta) = unsafe {
+        (
+            &*(context as *const DeltaSender),
+            CStr::from_ptr(delta).to_string_lossy().into_owned(),
+        )
+    };
+    match sender.blocking_send(Ok(delta)) {
+        Ok(()) => 0,
+        Err(_) => 1,
+    }
+}
+
+/// Streams deltas from the native thread; cancels Swift if dropped early.
+struct ReceiverStream {
+    receiver: mpsc::Receiver<Result<String>>,
+    cancel: CancelOnDrop,
+}
+
+impl Stream for ReceiverStream {
+    type Item = Result<String>;
+    fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        let item = self.receiver.poll_recv(cx);
+        if matches!(item, Poll::Ready(None)) {
+            // Fully consumed: dropping the stream must not cancel anything.
+            self.cancel.armed = false;
+        }
+        item
+    }
+}
+
+fn native_options(config: &GenerationConfig) -> (f64, f64, i32) {
+    (
+        config.temperature.map_or(-1.0, f64::from),
+        config.top_p.map_or(-1.0, f64::from),
+        config
+            .max_output_tokens
+            .map_or(-1, |value| i32::try_from(value).unwrap_or(i32::MAX)),
+    )
+}
+
+fn native_error(message: Option<String>) -> LocalAiError {
+    if message.as_deref() == Some("CANCELLED") {
+        LocalAiError::Cancelled
+    } else {
+        backend_error(message)
     }
 }
 

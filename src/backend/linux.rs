@@ -37,6 +37,10 @@ pub const INFERENCE_SNAP_ENV: &str = "RUST_LOCAL_AI_INFERENCE_SNAP";
 const SNAP_ROOT: &str = "/snap";
 const STATUS_TIMEOUT: Duration = Duration::from_secs(20);
 const DOCS_URL: &str = "https://documentation.ubuntu.com/inference-snaps/";
+/// Ubuntu ships no AI model yet, so something has to be installed once.
+const INSTALL_HINT: &str = "Ubuntu does not preinstall an AI model yet, so install one once: \
+    an inference snap (for example `sudo snap install gemma4`) or Ollama \
+    (`sudo snap install ollama`, then `ollama pull qwen3:0.6b`)";
 
 pub(crate) fn platform_backend() -> Arc<dyn Backend> {
     backend(env::var(INFERENCE_SNAP_ENV).ok().filter(|v| !v.is_empty()))
@@ -60,7 +64,9 @@ struct InferenceSnapBackend {
 
 #[derive(Debug, Clone)]
 struct Resolved {
+    /// The inference snap's name, or "ollama".
     snap: String,
+    kind: BackendKind,
     service: Service,
 }
 
@@ -73,9 +79,18 @@ impl InferenceSnapBackend {
                 Err(_) => *self.resolved.lock().expect("resolve lock") = None,
             }
         }
-        let resolved = discover(Path::new(SNAP_ROOT), self.preferred.as_deref(), &|name| {
+        let discovered = discover(Path::new(SNAP_ROOT), self.preferred.as_deref(), &|name| {
             snap_status(name)
-        })?;
+        });
+        let resolved = match (discovered, &self.preferred) {
+            (Ok(resolved), _) => resolved,
+            // An explicitly named snap never falls back to something else.
+            (Err(unavailable), Some(_)) => return Err(unavailable),
+            (Err(unavailable), None) => {
+                let host = env::var(openai::OLLAMA_HOST_ENV).ok();
+                with_ollama_fallback(unavailable, &openai::ollama_url(host.as_deref()))?
+            }
+        };
         *self.resolved.lock().expect("resolve lock") = Some(resolved.clone());
         Ok(resolved)
     }
@@ -102,13 +117,27 @@ impl Backend for SnapBackend {
             .as_ref()
             .map(|r| r.snap.clone())
             .or_else(|| self.0.preferred.clone());
-        BackendInfo {
-            kind: BackendKind::UbuntuInferenceSnap,
-            name: match snap {
-                Some(snap) => format!("Ubuntu inference snap ({snap})"),
-                None => "Ubuntu inference snaps".into(),
+        let resolved_kind = self
+            .0
+            .resolved
+            .lock()
+            .expect("resolve lock")
+            .as_ref()
+            .map(|r| r.kind);
+        match (resolved_kind, snap) {
+            (Some(BackendKind::LinuxProvider), _) => BackendInfo {
+                kind: BackendKind::LinuxProvider,
+                name: "Ollama".into(),
+                system_managed_model: false,
             },
-            system_managed_model: true,
+            (_, snap) => BackendInfo {
+                kind: BackendKind::UbuntuInferenceSnap,
+                name: match snap {
+                    Some(snap) => format!("Ubuntu inference snap ({snap})"),
+                    None => "Ubuntu inference snaps".into(),
+                },
+                system_managed_model: true,
+            },
         }
     }
 
@@ -138,12 +167,7 @@ impl Backend for SnapBackend {
                         .reason
                         .unwrap_or(AvailabilityReason::BackendFailure),
                 })?;
-        openai::open_session(
-            resolved.service,
-            BackendKind::UbuntuInferenceSnap,
-            instructions,
-        )
-        .await
+        openai::open_session(resolved.service, resolved.kind, instructions).await
     }
 }
 
@@ -221,7 +245,7 @@ fn discover(
     if candidates.is_empty() {
         return Err(
             Availability::unavailable(AvailabilityReason::ProviderNotInstalled).with_detail(
-                format!("no Ubuntu inference snap is installed; see {DOCS_URL}"),
+                format!("no local AI model is installed. {INSTALL_HINT}. See {DOCS_URL}"),
             ),
         );
     }
@@ -256,6 +280,7 @@ fn discover(
             Ok(_) => {
                 return Ok(Resolved {
                     snap: snap.to_owned(),
+                    kind: BackendKind::UbuntuInferenceSnap,
                     service,
                 })
             }
@@ -264,6 +289,35 @@ fn discover(
     }
     Err(Availability::unavailable(AvailabilityReason::ModelNotReady)
         .with_detail(problems.join("; ")))
+}
+
+/// Uses a local Ollama server when no inference snap is usable. Blocking.
+///
+/// Ollama is only tried after the snaps, and its problems are reported only
+/// when it is clearly there (it answers but has no model pulled).
+fn with_ollama_fallback(
+    unavailable: Availability,
+    url: &str,
+) -> std::result::Result<Resolved, Availability> {
+    let Ok(service) = Service::new(url, None) else {
+        return Err(unavailable);
+    };
+    match service.probe() {
+        Ok(_) => Ok(Resolved {
+            snap: "ollama".into(),
+            kind: BackendKind::LinuxProvider,
+            service,
+        }),
+        Err(problem) if problem.ends_with("lists no model") => Err(Availability::unavailable(
+            AvailabilityReason::ModelNotReady,
+        )
+        .with_detail(format!(
+            "{}; Ollama is running but has no model: pull one, for example \
+                     `ollama pull qwen3:0.6b`",
+            unavailable.detail.unwrap_or_default()
+        ))),
+        Err(_) => Err(unavailable),
+    }
 }
 
 /// Runs `<snap> status --format=json` with a timeout. Blocking.
@@ -354,6 +408,10 @@ mod tests {
     }
 
     fn models_server() -> String {
+        models_server_with(r#"{"object":"list","data":[{"id":"qwen3-4b"}]}"#)
+    }
+
+    fn models_server_with(body: &'static str) -> String {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/v1", listener.local_addr().unwrap());
         thread::spawn(move || {
@@ -363,7 +421,6 @@ mod tests {
                 while reader.read_line(&mut line).unwrap_or(0) > 2 {
                     line.clear();
                 }
-                let body = r#"{"object":"list","data":[{"id":"qwen3-4b"}]}"#;
                 let _ = write!(
                     &stream,
                     "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}",
@@ -386,6 +443,9 @@ mod tests {
         let empty = fake_snap_root(&[]);
         let err = discover(&empty, None, &|_| unreachable!()).unwrap_err();
         assert_eq!(err.reason, Some(AvailabilityReason::ProviderNotInstalled));
+        let detail = err.detail.unwrap();
+        assert!(detail.contains("does not preinstall"), "{detail}");
+        assert!(detail.contains("sudo snap install"), "{detail}");
 
         let root = fake_snap_root(&["deepseek-r1", "qwen3"]);
         let err = discover(&root, None, &|_| {
@@ -425,5 +485,35 @@ mod tests {
         );
         let err = discover(&root, Some("deepseek-r1"), &status).unwrap_err();
         assert!(err.detail.unwrap().contains("deepseek-r1"));
+    }
+
+    #[test]
+    fn falls_back_to_a_running_ollama() {
+        let nothing = Availability::unavailable(AvailabilityReason::ProviderNotInstalled)
+            .with_detail("no snaps");
+
+        let resolved = with_ollama_fallback(nothing.clone(), &models_server()).unwrap();
+        assert_eq!(resolved.snap, "ollama");
+        assert_eq!(resolved.kind, BackendKind::LinuxProvider);
+
+        let empty = models_server_with(r#"{"object":"list","data":[]}"#);
+        let err = with_ollama_fallback(nothing.clone(), &empty).unwrap_err();
+        assert_eq!(err.reason, Some(AvailabilityReason::ModelNotReady));
+        assert!(err.detail.unwrap().contains("ollama pull"));
+
+        // Nothing listening: the snap diagnosis is reported unchanged.
+        let closed = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/v1", closed.local_addr().unwrap());
+        drop(closed);
+        assert_eq!(
+            with_ollama_fallback(nothing.clone(), &url).unwrap_err(),
+            nothing
+        );
+        // A remote OLLAMA_HOST is never used.
+        let remote = openai::ollama_url(Some("https://example.com"));
+        assert_eq!(
+            with_ollama_fallback(nothing.clone(), &remote).unwrap_err(),
+            nothing
+        );
     }
 }

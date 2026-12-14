@@ -1,7 +1,7 @@
 # Regenerates src/backend/windows/bindings.rs. Not part of the published crate.
 #
 #   1. Download Microsoft.WindowsAppSDK.AI from NuGet and unzip it:
-#        curl -L -o ai.nupkg https://api.nuget.org/v3-flatcontainer/microsoft.windowsappsdk.ai/2.5.5/microsoft.windowsappsdk.ai.2.5.5.nupkg
+#        curl -L -o ai.nupkg https://api.nuget.org/v3-flatcontainer/microsoft.windowsappsdk.ai/2.7.2/microsoft.windowsappsdk.ai.2.7.2.nupkg
 #        unzip ai.nupkg -d ai
 #   2. cargo run --manifest-path tools/windows-bindings/Cargo.toml -- ai/metadata
 [package]

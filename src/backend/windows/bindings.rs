@@ -178,6 +178,119 @@ pub mod Microsoft {
                     -> windows_core::HRESULT,
             }
             pub mod Text {
+                #[repr(transparent)]
+                #[derive(Clone, Debug, Eq, PartialEq)]
+                pub struct GenerateStructuredJsonResponseResult(windows_core::IUnknown);
+                windows_core::imp::interface_hierarchy!(
+                    GenerateStructuredJsonResponseResult,
+                    windows_core::IUnknown,
+                    windows_core::IInspectable
+                );
+                impl GenerateStructuredJsonResponseResult {
+                    pub fn Text(&self) -> windows_core::Result<windows_core::HSTRING> {
+                        let this = self;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).Text)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .map(|| core::mem::transmute(result__))
+                        }
+                    }
+                    pub fn Status(
+                        &self,
+                    ) -> windows_core::Result<GenerateStructuredJsonResponseStatus>
+                    {
+                        let this = self;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).Status)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
+                    pub fn ExtendedError(&self) -> windows_core::Result<windows_core::HRESULT> {
+                        let this = self;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).ExtendedError)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
+                }
+                impl windows_core::RuntimeType for GenerateStructuredJsonResponseResult {
+                    const SIGNATURE: windows_core::imp::ConstBuffer =
+                        windows_core::imp::ConstBuffer::for_class::<
+                            Self,
+                            IGenerateStructuredJsonResponseResult,
+                        >();
+                }
+                unsafe impl windows_core::Interface for GenerateStructuredJsonResponseResult {
+                    type Vtable =
+                        <IGenerateStructuredJsonResponseResult as windows_core::Interface>::Vtable;
+                    const IID: windows_core::GUID =
+                        <IGenerateStructuredJsonResponseResult as windows_core::Interface>::IID;
+                }
+                impl windows_core::RuntimeName for GenerateStructuredJsonResponseResult {
+                    const NAME: &'static str =
+                        "Microsoft.Windows.AI.Text.GenerateStructuredJsonResponseResult";
+                }
+                unsafe impl Send for GenerateStructuredJsonResponseResult {}
+                unsafe impl Sync for GenerateStructuredJsonResponseResult {}
+                #[repr(transparent)]
+                #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+                pub struct GenerateStructuredJsonResponseStatus(pub i32);
+                impl GenerateStructuredJsonResponseStatus {
+                    pub const Complete: Self = Self(0i32);
+                    pub const InProgress: Self = Self(1i32);
+                    pub const BlockedByPolicy: Self = Self(2i32);
+                    pub const PromptLargerThanContext: Self = Self(3i32);
+                    pub const PromptBlockedByContentModeration: Self = Self(4i32);
+                    pub const ResponseBlockedByContentModeration: Self = Self(5i32);
+                    pub const Error: Self = Self(6i32);
+                    pub const CompleteWithInvalidStructure: Self = Self(7i32);
+                }
+                impl windows_core::TypeKind for GenerateStructuredJsonResponseStatus {
+                    type TypeKind = windows_core::CopyType;
+                }
+                impl windows_core::RuntimeType for GenerateStructuredJsonResponseStatus {
+                    const SIGNATURE :windows_core::imp::ConstBuffer = windows_core::imp::ConstBuffer::from_slice ( b"enum(Microsoft.Windows.AI.Text.GenerateStructuredJsonResponseStatus;i4)" ) ;
+                }
+                windows_core::imp::define_interface!(
+                    IGenerateStructuredJsonResponseResult,
+                    IGenerateStructuredJsonResponseResult_Vtbl,
+                    0x1cfe5f4c_897a_5692_b9ae_ccb54eda14c5
+                );
+                impl windows_core::RuntimeType for IGenerateStructuredJsonResponseResult {
+                    const SIGNATURE: windows_core::imp::ConstBuffer =
+                        windows_core::imp::ConstBuffer::for_interface::<Self>();
+                }
+                #[repr(C)]
+                #[doc(hidden)]
+                pub struct IGenerateStructuredJsonResponseResult_Vtbl {
+                    pub base__: windows_core::IInspectable_Vtbl,
+                    pub Text: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut *mut core::ffi::c_void,
+                    )
+                        -> windows_core::HRESULT,
+                    pub Status: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut GenerateStructuredJsonResponseStatus,
+                    )
+                        -> windows_core::HRESULT,
+                    pub ExtendedError: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut windows_core::HRESULT,
+                    )
+                        -> windows_core::HRESULT,
+                }
                 windows_core::imp::define_interface!(
                     ILanguageModel,
                     ILanguageModel_Vtbl,
@@ -253,8 +366,45 @@ pub mod Microsoft {
                 #[doc(hidden)]
                 pub struct ILanguageModel3_Vtbl {
                     pub base__: windows_core::IInspectable_Vtbl,
-                    GenerateStructuredJsonResponseAsync: usize,
-                    GenerateStructuredJsonResponseAsync2: usize,
+                    pub GenerateStructuredJsonResponseAsync:
+                        unsafe extern "system" fn(
+                            *mut core::ffi::c_void,
+                            *mut core::ffi::c_void,
+                            *mut core::ffi::c_void,
+                            *mut *mut core::ffi::c_void,
+                        ) -> windows_core::HRESULT,
+                    pub GenerateStructuredJsonResponseAsync2:
+                        unsafe extern "system" fn(
+                            *mut core::ffi::c_void,
+                            *mut core::ffi::c_void,
+                            *mut core::ffi::c_void,
+                            *mut core::ffi::c_void,
+                            *mut *mut core::ffi::c_void,
+                        ) -> windows_core::HRESULT,
+                }
+                windows_core::imp::define_interface!(
+                    ILanguageModel4,
+                    ILanguageModel4_Vtbl,
+                    0xd58f4b08_f3fb_5f50_905b_d23f7866d933
+                );
+                impl windows_core::RuntimeType for ILanguageModel4 {
+                    const SIGNATURE: windows_core::imp::ConstBuffer =
+                        windows_core::imp::ConstBuffer::for_interface::<Self>();
+                }
+                #[repr(C)]
+                #[doc(hidden)]
+                pub struct ILanguageModel4_Vtbl {
+                    pub base__: windows_core::IInspectable_Vtbl,
+                    pub ModelName: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut *mut core::ffi::c_void,
+                    )
+                        -> windows_core::HRESULT,
+                    pub ModelVersion: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut *mut core::ffi::c_void,
+                    )
+                        -> windows_core::HRESULT,
                 }
                 windows_core::imp::define_interface!(
                     ILanguageModelOptions,
@@ -447,6 +597,55 @@ pub mod Microsoft {
                                 &mut result__,
                             )
                             .map(|| result__)
+                        }
+                    }                    pub fn GenerateStructuredJsonResponseAsync < > ( & self , prompt : & windows_core::HSTRING , jsonschema : & windows_core::HSTRING , ) -> windows_core::Result < super::super::super::super::Windows::Foundation:: IAsyncOperationWithProgress < GenerateStructuredJsonResponseResult , windows_core::HSTRING > >{
+                        let this = &windows_core::Interface::cast::<ILanguageModel3>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this)
+                                .GenerateStructuredJsonResponseAsync)(
+                                windows_core::Interface::as_raw(this),
+                                core::mem::transmute_copy(prompt),
+                                core::mem::transmute_copy(jsonschema),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }                    pub fn GenerateStructuredJsonResponseAsync2 < P2 , > ( & self , prompt : & windows_core::HSTRING , jsonschema : & windows_core::HSTRING , options : P2 , ) -> windows_core::Result < super::super::super::super::Windows::Foundation:: IAsyncOperationWithProgress < GenerateStructuredJsonResponseResult , windows_core::HSTRING > > where P2 :windows_core::Param < LanguageModelOptions > ,{
+                        let this = &windows_core::Interface::cast::<ILanguageModel3>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this)
+                                .GenerateStructuredJsonResponseAsync2)(
+                                windows_core::Interface::as_raw(this),
+                                core::mem::transmute_copy(prompt),
+                                core::mem::transmute_copy(jsonschema),
+                                options.param().abi(),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::Type::from_abi(result__))
+                        }
+                    }
+                    pub fn ModelName(&self) -> windows_core::Result<windows_core::HSTRING> {
+                        let this = &windows_core::Interface::cast::<ILanguageModel4>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).ModelName)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .map(|| core::mem::transmute(result__))
+                        }
+                    }
+                    pub fn ModelVersion(&self) -> windows_core::Result<windows_core::HSTRING> {
+                        let this = &windows_core::Interface::cast::<ILanguageModel4>(self)?;
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(this).ModelVersion)(
+                                windows_core::Interface::as_raw(this),
+                                &mut result__,
+                            )
+                            .map(|| core::mem::transmute(result__))
                         }
                     }
                     pub fn GetReadyState() -> windows_core::Result<super::AIFeatureReadyState> {
@@ -686,6 +885,8 @@ pub mod Microsoft {
                     pub const IncompatibleLowRankAdapter: Self = Self(7i32);
                     pub const UnsupportedLanguage: Self = Self(8i32);
                     pub const LanguageMismatch: Self = Self(9i32);
+                    pub const InsufficientVideoRam: Self = Self(10i32);
+                    pub const BlockedByGameMode: Self = Self(11i32);
                 }
                 impl windows_core::TypeKind for LanguageModelResponseStatus {
                     type TypeKind = windows_core::CopyType;

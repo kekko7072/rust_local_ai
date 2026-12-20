@@ -11,7 +11,23 @@ fn main() {
     let module_cache = out.join("module-cache");
     let cargo_target = env::var("TARGET").expect("TARGET is set by Cargo");
     let swift_target = cargo_target.replace("-apple-darwin", "-apple-macosx11.0");
+    let sdk_version = Command::new("xcrun")
+        .args(["--sdk", "macosx", "--show-sdk-version"])
+        .output()
+        .ok()
+        .filter(|result| result.status.success())
+        .and_then(|result| String::from_utf8(result.stdout).ok());
+    let sdk_27 = sdk_version
+        .as_deref()
+        .and_then(|version| version.trim().split('.').next()?.parse::<u32>().ok())
+        .map_or(false, |major| major >= 27);
     let status = Command::new("swiftc")
+        .args(
+            sdk_27
+                .then_some(["-D", "RLA_MACOS_SDK_27"])
+                .into_iter()
+                .flatten(),
+        )
         .env("CLANG_MODULE_CACHE_PATH", &module_cache)
         .args([
             "-parse-as-library",

@@ -47,6 +47,40 @@ public func rlaAppleAvailability(
   #endif
 }
 
+/// Reports identity for an available on-device model; never prepares it.
+@_cdecl("rla_apple_model_metadata")
+public func rlaAppleModelMetadata(
+  _ name: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?
+) -> Int32 {
+  #if canImport(FoundationModels)
+  guard #available(macOS 26.0, *) else { return 0 }
+  let model = SystemLanguageModel.default
+  guard model.isAvailable else { return 0 }
+  if #available(macOS 27.0, *) {
+    #if RLA_MACOS_SDK_27
+    let variant = model.variant
+    name?.pointee = copyCString(variant.displayName)
+    switch variant {
+    case .core3: return 3
+    case .coreAdvanced3: return 4
+    default: return 5
+    }
+    #else
+    name?.pointee = copyCString("Apple Foundation Models")
+    return 6
+    #endif
+  }
+  if #available(macOS 26.4, *) {
+    name?.pointee = copyCString("AFM 2.1 Core")
+    return 2
+  }
+  name?.pointee = copyCString("AFM 2 Core")
+  return 1
+  #else
+  return 0
+  #endif
+}
+
 /// Capability bits implemented by this bridge, not merely by the OS API.
 @_cdecl("rla_apple_capabilities")
 public func rlaAppleCapabilities() -> UInt32 {

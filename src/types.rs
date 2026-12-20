@@ -76,6 +76,37 @@ pub struct Capabilities {
     pub system_managed_model: bool,
 }
 
+/// One Apple on-device variant selected by the operating system.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub enum AppleModelVariant {
+    Core2,
+    Core21,
+    Core3,
+    CoreAdvanced3,
+    #[serde(other)]
+    Unknown,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub enum ModelMetadataSource {
+    Runtime,
+    OsVersion,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct ModelMetadata {
+    pub variant: AppleModelVariant,
+    pub display_name: String,
+    /// Absent when the build cannot query the SDK on this OS.
+    pub source: Option<ModelMetadataSource>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub enum ModelStatus {
@@ -161,5 +192,32 @@ impl AiResponse {
             output_tokens: None,
             finish_reason: None,
         }
+    }
+}
+
+#[cfg(test)]
+mod model_metadata_tests {
+    use super::*;
+
+    #[test]
+    fn apple_model_variants_have_stable_wire_names_and_unknown_fallback() {
+        for (variant, wire) in [
+            (AppleModelVariant::Core2, "core2"),
+            (AppleModelVariant::Core21, "core21"),
+            (AppleModelVariant::Core3, "core3"),
+            (AppleModelVariant::CoreAdvanced3, "coreAdvanced3"),
+            (AppleModelVariant::Unknown, "unknown"),
+        ] {
+            let encoded = serde_json::to_value(variant).unwrap();
+            assert_eq!(encoded, serde_json::json!(wire));
+            assert_eq!(
+                serde_json::from_value::<AppleModelVariant>(encoded).unwrap(),
+                variant
+            );
+        }
+        assert_eq!(
+            serde_json::from_value::<AppleModelVariant>(serde_json::json!("futureCore")).unwrap(),
+            AppleModelVariant::Unknown
+        );
     }
 }

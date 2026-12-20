@@ -24,6 +24,23 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 futures-util = "0.3"
 ```
 
+## Apple on-device model identity
+
+On macOS, `LocalAiModel::model_metadata().await` reports the system-selected
+variant and its display name separately from `availability()`. Builds with the
+macOS 27 SDK report the runtime Core 3, Core Advanced 3, or an unknown future
+variant. Older SDK builds running on macOS 27 report unknown, not a guessed
+version. On macOS 26, the ready model is inferred from the OS version: AFM 2
+Core on 26.0–26.3, AFM 2.1 Core on 26.4 and later. No model selection, download,
+or cloud fallback happens as a result of a metadata query.
+
+Run the opt-in prompt test for each matching device, not both on one Mac:
+
+```sh
+cargo test --test apple_integration apple_afm_core3_prompt_regression -- --ignored
+cargo test --test apple_integration apple_afm_core_advanced3_prompt_regression -- --ignored
+```
+
 ## Basic usage
 
 ```no_run

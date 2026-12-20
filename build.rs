@@ -20,7 +20,7 @@ fn main() {
     let sdk_27 = sdk_version
         .as_deref()
         .and_then(|version| version.trim().split('.').next()?.parse::<u32>().ok())
-        .map_or(false, |major| major >= 27);
+        .is_some_and(|major| major >= 27);
     let status = Command::new("swiftc")
         .args(
             sdk_27

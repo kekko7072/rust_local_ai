@@ -42,8 +42,9 @@ impl LocalAiModel {
 
     /// Explicitly prepares the model and returns the resulting availability.
     ///
-    /// On Windows this asks the OS to install Phi Silica, which can be a large
-    /// download: obtain the user's consent first. Backends whose model is
+    /// On Windows this asks the OS to install its language model (several GB
+    /// on GPU devices, through Windows Update): obtain the user's consent
+    /// first. Backends whose model is
     /// prepared by the system (Apple) or by the provider (inference snaps)
     /// just report their availability. No other call ever triggers a download.
     pub async fn prepare(&self) -> Result<Availability> {

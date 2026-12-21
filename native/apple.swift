@@ -52,7 +52,7 @@ public func rlaAppleAvailability(
 public func rlaAppleCapabilities() -> UInt32 {
   #if canImport(FoundationModels)
   guard #available(macOS 26.0, *) else { return 0 }
-  var result: UInt32 = (1 << 0) | (1 << 5) | (1 << 6) | (1 << 7)
+  var result: UInt32 = (1 << 0) | (1 << 1) | (1 << 5) | (1 << 6) | (1 << 7)
   if #available(macOS 26.4, *) { result |= (1 << 4) }
   return result
   #else
@@ -133,6 +133,25 @@ public func rlaAppleSessionAdd(
   #endif
 }
 
+#if canImport(FoundationModels)
+@available(macOS 26.0, *)
+private func generationOptions(
+  temperature: Double, topP: Double, maximumTokens: Int32
+) -> GenerationOptions {
+  let max = maximumTokens > 0 ? Int(maximumTokens) : nil
+  if topP >= 0 {
+    return GenerationOptions(
+      sampling: .random(probabilityThreshold: topP),
+      temperature: temperature >= 0 ? temperature : nil,
+      maximumResponseTokens: max)
+  } else if temperature >= 0 {
+    return GenerationOptions(temperature: temperature, maximumResponseTokens: max)
+  } else {
+    return GenerationOptions(sampling: .greedy, maximumResponseTokens: max)
+  }
+}
+#endif
+
 @_cdecl("rla_apple_session_generate")
 public func rlaAppleSessionGenerate(
   _ opaque: UnsafeMutableRawPointer?,
@@ -153,18 +172,8 @@ public func rlaAppleSessionGenerate(
   let task = Task {
     defer { semaphore.signal() }
     do {
-      let max = maximumTokens > 0 ? Int(maximumTokens) : nil
-      let options: GenerationOptions
-      if topP >= 0 {
-        options = GenerationOptions(
-          sampling: .random(probabilityThreshold: topP),
-          temperature: temperature >= 0 ? temperature : nil,
-          maximumResponseTokens: max)
-      } else if temperature >= 0 {
-        options = GenerationOptions(temperature: temperature, maximumResponseTokens: max)
-      } else {
-        options = GenerationOptions(sampling: .greedy, maximumResponseTokens: max)
-      }
+      let options = generationOptions(
+        temperature: temperature, topP: topP, maximumTokens: maximumTokens)
       let response = try await holder.session.respond(to: prompt, options: options)
       try Task.checkCancellation()
       output?.pointee = copyCString(response.content)
@@ -178,6 +187,64 @@ public func rlaAppleSessionGenerate(
   semaphore.wait()
   holder.setTask(nil)
   return output?.pointee == nil ? 1 : 0
+  #else
+  errorOut?.pointee = copyCString("This build SDK does not contain Foundation Models.")
+  return 1
+  #endif
+}
+
+/// Receives one text delta. Returning nonzero stops the stream.
+public typealias RlaAppleDeltaCallback = @convention(c) (
+  UnsafeMutableRawPointer?, UnsafePointer<CChar>?
+) -> Int32
+
+/// Streams a response, calling `callback(context, delta)` for each new piece
+/// of text. Foundation Models reports cumulative snapshots; this sends only
+/// what each snapshot adds. Returns 0 on success, 1 with `errorOut` set
+/// otherwise ("CANCELLED" when cancelled or stopped by the callback).
+@_cdecl("rla_apple_session_stream")
+public func rlaAppleSessionStream(
+  _ opaque: UnsafeMutableRawPointer?,
+  _ temperature: Double,
+  _ topP: Double,
+  _ maximumTokens: Int32,
+  _ context: UnsafeMutableRawPointer?,
+  _ callback: RlaAppleDeltaCallback?,
+  _ errorOut: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?
+) -> Int32 {
+  #if canImport(FoundationModels)
+  guard #available(macOS 26.0, *), let opaque, let callback else {
+    errorOut?.pointee = copyCString("Apple Foundation Models is unavailable.")
+    return 1
+  }
+  let holder = Unmanaged<AppleSession>.fromOpaque(opaque).takeUnretainedValue()
+  let prompt = holder.takePrompt()
+  let semaphore = DispatchSemaphore(value: 0)
+  let task = Task {
+    defer { semaphore.signal() }
+    do {
+      let options = generationOptions(
+        temperature: temperature, topP: topP, maximumTokens: maximumTokens)
+      var sent = ""
+      for try await snapshot in holder.session.streamResponse(to: prompt, options: options) {
+        try Task.checkCancellation()
+        let text = snapshot.content
+        let delta = text.hasPrefix(sent) ? String(text.dropFirst(sent.count)) : text
+        sent = text
+        if delta.isEmpty { continue }
+        let stop = delta.withCString { callback(context, $0) }
+        if stop != 0 { throw CancellationError() }
+      }
+    } catch is CancellationError {
+      errorOut?.pointee = copyCString("CANCELLED")
+    } catch {
+      errorOut?.pointee = copyCString(error.localizedDescription)
+    }
+  }
+  holder.setTask(task)
+  semaphore.wait()
+  holder.setTask(nil)
+  return errorOut?.pointee == nil ? 0 : 1
   #else
   errorOut?.pointee = copyCString("This build SDK does not contain Foundation Models.")
   return 1

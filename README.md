@@ -10,15 +10,16 @@ provider, or starts a heavyweight inference service.
 
 > This crate is early `0.x` software. The portable API, the fake backend and
 > the OpenAI-compatible adapter are implemented and tested. Adapters exist for
-> Apple Foundation Models (macOS), Windows AI / Phi Silica (Windows) and Ubuntu
-> inference snaps (Linux). The Apple and Windows adapters have not yet been run
-> on hardware that has a model.
+> Apple Foundation Models (macOS), the Windows AI language model (Phi Silica,
+> being replaced by Aion Instruct) and Ubuntu inference snaps or Ollama
+> (Linux). The Apple adapter is tested against the real system model; the
+> Windows adapter has not yet been run on hardware that has a model.
 
 ## Installation
 
 ```toml
 [dependencies]
-rust_local_ai = "0.2"
+rust_local_ai = "0.3"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 futures-util = "0.3"
 ```
@@ -73,19 +74,19 @@ capability merely because an API shape exists.
 This table describes functionality in this repository today, not upstream OS
 potential.
 
-| Capability | Apple | Windows | Ubuntu inference snaps | `openai_compatible` | Fake/test backend |
+| Capability | Apple | Windows | Ubuntu (snaps / Ollama) | `openai_compatible` / `ollama` | Fake/test backend |
 |---|---:|---:|---:|---:|---:|
 | Availability detection | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Text generation | beta | beta | ✓ | ✓ | ✓ |
-| Streaming | — | — | ✓ | ✓ | ✓ |
-| Structured output | — | — | — | — | ✓ |
+| Text generation | ✓ | beta | ✓ | ✓ | ✓ |
+| Streaming | ✓ | beta | ✓ | ✓ | ✓ |
+| Structured output | — | beta (SDK 2.3+) | — | — | ✓ |
 | Tool calling | — | — | — | — | — |
-| Generative UI (`genui`) | beta | beta | ✓ | ✓ | ✓ |
-| Token counting | beta (26.4+) | — | — | — | ✓ |
-| Cancellation | beta | beta | ✓ | ✓ | ✓ |
-| Concurrent sessions | beta | beta | ✓ | ✓ | ✓ |
+| Generative UI (`genui`) | ✓ | beta | ✓ | ✓ | ✓ |
+| Token counting | ✓ (26.4+) | — | — | — | ✓ |
+| Cancellation | ✓ | beta | ✓ | ✓ | ✓ |
+| Concurrent sessions | ✓ | beta | ✓ | ✓ | ✓ |
 | Explicit `prepare()` download | — (system) | ✓ | — (snap) | — | — |
-| System-managed model | ✓ | ✓ | ✓ | no | no |
+| System-managed model | ✓ | ✓ | ✓ (snaps) | no | no |
 
 "beta" means the code is built and type-checked on CI but hasn't run against a
 real model on that platform yet.
@@ -96,44 +97,78 @@ The Apple adapter is a thin Swift C-ABI bridge to `FoundationModels`; it does
 not bundle a model. It compiles to an unavailable fallback with older Apple
 SDKs, and runtime availability distinguishes old OS versions, ineligible
 hardware, disabled Apple Intelligence, and a model that is still preparing.
-The hardware integration test is ignored in ordinary CI and can be run with
-`cargo test --test apple_integration -- --ignored` on a configured Mac.
+Streaming forwards Foundation Models' snapshots as text deltas.
+
+The bridge links the OS Swift runtime. When a downstream crate builds a
+library (for example a Python extension) for a macOS deployment target below
+12, the Swift concurrency runtime is linked weakly through `@rpath`, and this
+crate's rpath does not reach that library: add
+`println!("cargo:rustc-link-arg=-Wl,-rpath,/usr/lib/swift");` to its build
+script on macOS, or the first generation aborts. The hardware
+integration tests (generation and streaming) are ignored in ordinary CI and
+can be run with `cargo test --test apple_integration -- --ignored` on a
+configured Mac.
 
 ### Windows
 
-The Windows adapter calls Phi Silica through the Windows App SDK's
-`Microsoft.Windows.AI.Text.LanguageModel`, the same API flutter_local_ai uses.
-The bindings are generated from Microsoft's metadata
-(`tools/windows-bindings`) and committed, so building needs only the
-`windows-core` crate. No C++ toolchain or NuGet step is needed.
+The Windows adapter calls the system language model through the Windows App
+SDK's `Microsoft.Windows.AI.Text.LanguageModel`, the same API
+flutter_local_ai uses. The bindings are generated from Microsoft's metadata
+(Windows App SDK AI 2.7.2, see `tools/windows-bindings`) and committed, so
+building needs only the `windows-core` crate. No C++ toolchain or NuGet step
+is needed.
 
-Microsoft gates Phi Silica at runtime, and each gate is reported through
+[Microsoft is replacing Phi Silica with Aion Instruct](https://learn.microsoft.com/en-us/windows/ai/apis/phi-silica)
+behind the same API (Windows Insider devices from December 2026, retail from
+January 2027). The adapter does not depend on the model: `backend().name`
+reports the model Windows uses (`ModelName`, Windows App SDK 2.7+) once a
+session has run.
+
+Microsoft gates the model at runtime, and each gate is reported through
 `availability()`:
 
-- a Copilot+ PC (NPU), or a supported NVIDIA/AMD GPU with current drivers;
-- Windows 11 25H2 or newer;
+- a Copilot+ PC (NPU), or a supported NVIDIA (RTX 30 series+) or AMD (RX 9060
+  series+) GPU with 6 GB+ of video memory and the vendor's current driver;
+- a current Windows 11 build;
 - an app with **package identity** that declares the `systemAIModels`
-  capability. An unpackaged process reports `ProviderNotInstalled`. The stable
-  Windows App SDK channel also requires the app to unlock the Limited Access
-  Feature.
+  capability. An unpackaged process reports `ProviderNotInstalled`. Windows
+  App SDK 2.6.4 and newer no longer require a Limited Access Feature unlock;
+  apps on older SDKs keep their unlock call.
 
-When the model isn't installed yet, `availability()` reports `ModelNotReady`.
-Call `model.prepare().await` to let Windows download it, after obtaining the
-user's consent; nothing else ever triggers a download. The API is stateless,
-so the session replays the conversation. `LanguageModelOptions` has no
-output-token limit or seed, so `max_output_tokens` and `seed` are not applied
-on Windows.
+When the model isn't installed yet (it is preinstalled on Copilot+ PCs, but
+downloaded on demand for GPUs), `availability()` reports `ModelNotReady`. Call
+`model.prepare().await` to let Windows download it, after obtaining the user's
+consent: it is several GB, comes through Windows Update, and can be removed
+in Settings > System > AI Components. Nothing else ever triggers a download.
 
-### Ubuntu (inference snaps)
+Streaming uses the operation's progress callback. `ResponseFormat::JsonSchema`
+uses `GenerateStructuredJsonResponseAsync` (Windows App SDK 2.3+), and
+`ResponseFormat::Json` asks for any JSON object. Low video memory and Game
+Mode are reported as backend errors with an explanation. The API is
+stateless, so the session replays the conversation. `LanguageModelOptions`
+has no output-token limit or seed, so `max_output_tokens` and `seed` are not
+applied on Windows.
 
-On Linux, `detect()` uses [Canonical inference snaps](https://documentation.ubuntu.com/inference-snaps/)
-such as `qwen3`, `gemma3` or `deepseek-r1`. Each one packages a model with an
-engine optimized for the machine, and serves an OpenAI-compatible API on
-localhost:
+### Ubuntu (inference snaps and Ollama)
+
+Ubuntu does not preinstall an AI model yet ([AI on Ubuntu](https://wiki.ubuntu.com/AI_on_Ubuntu)),
+so the user installs one once. That is the only reason an install step is
+needed; nothing else has to be set up. Either an inference snap:
 
 ```sh
-sudo snap install qwen3     # the user installs a model once
+sudo snap install gemma4    # or qwen3, deepseek-r1, ...
 ```
+
+or Ollama:
+
+```sh
+sudo snap install ollama
+ollama pull qwen3:0.6b
+```
+
+On Linux, `detect()` uses [Canonical inference snaps](https://documentation.ubuntu.com/inference-snaps/)
+first. Each one packages a model with an engine optimized for the machine,
+and serves an OpenAI-compatible API on localhost.
 
 Discovery finds installed inference snaps, then reads each one's API URL from
 `<snap> status --format=json`, the documented way to find it. It uses the first
@@ -141,6 +176,13 @@ snap whose service is running, or the one named by `rust_local_ai::inference_sna
 `RUST_LOCAL_AI_INFERENCE_SNAP` environment variable. It never installs a snap,
 starts a service, switches an engine or downloads anything. A stopped service
 is reported as `ModelNotReady`, with the `sudo snap start` command to run.
+
+When no inference snap is usable and none was named, `detect()` falls back to
+a local Ollama server at `OLLAMA_HOST` (default `127.0.0.1:11434`; remote
+hosts are ignored), reported as `BackendKind::LinuxProvider`. An Ollama with
+no model pulled is reported as `ModelNotReady` with the `ollama pull` command.
+With nothing installed, `availability()` reports `ProviderNotInstalled` and
+says what to install.
 
 ### Other local providers
 
@@ -150,6 +192,7 @@ Ollama, LM Studio or Foundry Local:
 
 ```rust,ignore
 let model = rust_local_ai::openai_compatible("http://localhost:11434/v1", Some("llama3.2"))?;
+let model = rust_local_ai::ollama(Some("qwen3:0.6b"))?; // Ollama at OLLAMA_HOST, any OS
 ```
 
 Only plain `http://` URLs on this machine are accepted (`localhost`,
@@ -163,7 +206,7 @@ socket.
 
 The crate keeps its dependency tree small. At runtime it uses only `serde`,
 `serde_json`, `futures-core`, `tokio` (with only its `sync` feature) and the
-`async-trait` macro. On Windows, `windows-core` is added for the Phi Silica
+`async-trait` macro. On Windows, `windows-core` is added for the Windows AI
 bindings. The `a2ui` feature adds `a2ui-types`. Local HTTP uses a built-in
 client, not an HTTP crate.
 
@@ -188,7 +231,7 @@ either package renders the same way in both.
 
 ```toml
 [dependencies]
-rust_local_ai = { version = "0.2", features = ["genui"] }  # or "a2ui"
+rust_local_ai = { version = "0.3", features = ["genui"] }  # or "a2ui"
 ```
 
 ```rust,ignore

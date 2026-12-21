@@ -37,6 +37,37 @@ const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 /// on a CPU can take minutes before the first token).
 const GENERATION_IDLE_TIMEOUT: Duration = Duration::from_secs(600);
 
+/// The environment variable Ollama itself reads for its listen address.
+pub(crate) const OLLAMA_HOST_ENV: &str = "OLLAMA_HOST";
+const OLLAMA_DEFAULT_PORT: &str = "11434";
+
+/// Ollama's OpenAI-compatible base URL for an `OLLAMA_HOST` value, read the
+/// way Ollama reads it (`host`, `host:port` or `http://host:port`). A
+/// wildcard listen address is reached through loopback. Remote or `https`
+/// hosts are returned as given, so `Service::new` rejects them.
+pub(crate) fn ollama_url(host: Option<&str>) -> String {
+    let host = host.map(str::trim).filter(|h| !h.is_empty());
+    let Some(host) = host else {
+        return format!("http://127.0.0.1:{OLLAMA_DEFAULT_PORT}/v1");
+    };
+    if host.starts_with("https://") {
+        return host.to_owned();
+    }
+    let host = host.strip_prefix("http://").unwrap_or(host);
+    let host = host.trim_end_matches('/');
+    let (name, port) = match host.rsplit_once(':') {
+        // `[::1]` alone has colons but no port.
+        Some((name, port)) if !port.contains(']') && !port.is_empty() => (name, port),
+        _ => (host, OLLAMA_DEFAULT_PORT),
+    };
+    let name = match name {
+        "" | "0.0.0.0" => "127.0.0.1",
+        "[::]" => "[::1]",
+        other => other,
+    };
+    format!("http://{name}:{port}/v1")
+}
+
 /// A resolved local OpenAI-compatible service.
 #[derive(Debug, Clone)]
 pub(crate) struct Service {
@@ -581,5 +612,21 @@ mod tests {
             parse_delta(r#"{"error":{"message":"overloaded"}}"#).unwrap_err(),
             "overloaded"
         );
+    }
+
+    #[test]
+    fn reads_ollama_host_like_ollama() {
+        use super::ollama_url;
+        assert_eq!(ollama_url(None), "http://127.0.0.1:11434/v1");
+        assert_eq!(ollama_url(Some(" ")), "http://127.0.0.1:11434/v1");
+        assert_eq!(ollama_url(Some("0.0.0.0")), "http://127.0.0.1:11434/v1");
+        assert_eq!(ollama_url(Some("0.0.0.0:8080")), "http://127.0.0.1:8080/v1");
+        assert_eq!(
+            ollama_url(Some("http://localhost:9000/")),
+            "http://localhost:9000/v1"
+        );
+        assert_eq!(ollama_url(Some("[::]:11434")), "http://[::1]:11434/v1");
+        assert_eq!(ollama_url(Some("[::1]")), "http://[::1]:11434/v1");
+        assert_eq!(ollama_url(Some("https://host")), "https://host");
     }
 }

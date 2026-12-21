@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.3.0
+
+### Added
+- **Apple:** streaming. The Swift bridge forwards Foundation Models'
+  snapshots as text deltas; dropping the stream cancels the generation.
+  Verified against the system model on macOS.
+- **Windows:** bindings regenerated from Windows App SDK AI 2.7.2.
+  - Streaming through the `LanguageModel` progress callback.
+  - Structured output: `ResponseFormat::JsonSchema` (and `Json`, as any
+    object) uses `GenerateStructuredJsonResponseAsync` (Windows App SDK 2.3+).
+  - `BackendInfo::name` reports the system model (`ModelName` and
+    `ModelVersion`, Windows App SDK 2.7+) once a session has used it, as
+    Microsoft replaces Phi Silica with Aion Instruct.
+  - Clear errors for the new `InsufficientVideoRam` and `BlockedByGameMode`
+    statuses and for output that does not match the JSON schema.
+- **Ubuntu:** when no inference snap is usable, `detect()` falls back to a
+  local Ollama server (the `ollama` snap or any install), honouring
+  `OLLAMA_HOST`. It is reported as `BackendKind::LinuxProvider`.
+- `rust_local_ai::ollama(model)`: a local Ollama server on any OS.
+
+### Changed
+- Availability details explain that Ubuntu does not preinstall a model yet,
+  with the commands to install one, and describe the Windows model download
+  (several GB through Windows Update, removable in Settings > System > AI
+  Components). Windows App SDK 2.6.4+ needs no Limited Access Feature unlock.
+
 ## 0.2.1
 
 ### Fixed

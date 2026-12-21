@@ -1,4 +1,4 @@
-//! Generates the Phi Silica (Windows AI `LanguageModel`) bindings.
+//! Generates the Windows AI `LanguageModel` bindings (Phi Silica, Aion Instruct).
 //!
 //! Only `windows-core` is referenced by the output: the Windows.Foundation
 //! async types are generated too, so `windows-future` is not needed.
@@ -33,6 +33,8 @@ fn main() {
         "Microsoft.Windows.AI.Text.LanguageModelOptions",
         "Microsoft.Windows.AI.Text.LanguageModelResponseResult",
         "Microsoft.Windows.AI.Text.LanguageModelResponseStatus",
+        "Microsoft.Windows.AI.Text.GenerateStructuredJsonResponseResult",
+        "Microsoft.Windows.AI.Text.GenerateStructuredJsonResponseStatus",
         "Microsoft.Windows.AI.AIFeatureReadyState",
         "Microsoft.Windows.AI.AIFeatureReadyResult",
         "Microsoft.Windows.AI.AIFeatureReadyResultState",

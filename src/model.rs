@@ -40,6 +40,12 @@ impl LocalAiModel {
         self.backend.capabilities().await
     }
 
+    /// Reports model identity when supported by the backend. Check availability
+    /// separately; the presence of metadata is not a readiness guarantee.
+    pub async fn model_metadata(&self) -> Option<crate::ModelMetadata> {
+        self.backend.model_metadata().await
+    }
+
     /// Explicitly prepares the model and returns the resulting availability.
     ///
     /// On Windows this asks the OS to install its language model (several GB

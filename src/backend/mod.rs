@@ -22,6 +22,11 @@ pub trait Backend: Send + Sync {
     async fn capabilities(&self) -> Capabilities;
     async fn open_session(&self, instructions: Option<&str>) -> Result<Arc<dyn BackendSession>>;
 
+    /// Optional identity metadata; it never prepares a model.
+    async fn model_metadata(&self) -> Option<crate::ModelMetadata> {
+        None
+    }
+
     /// Explicitly prepares the model, which may make the OS download it.
     ///
     /// This is the only method allowed to trigger a download, and only because

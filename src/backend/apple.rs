@@ -26,6 +26,7 @@ use crate::{
 extern "C" {
     fn rla_apple_availability(detail: *mut *mut c_char) -> i32;
     fn rla_apple_capabilities() -> u32;
+    fn rla_apple_model_metadata(name: *mut *mut c_char) -> i32;
     fn rla_apple_session_create(
         instructions: *const c_char,
         error: *mut *mut c_char,
@@ -108,6 +109,28 @@ impl Backend for AppleBackend {
             system_managed_model: bits & (1 << 7) != 0,
             vision: false,
         }
+    }
+
+    async fn model_metadata(&self) -> Option<crate::ModelMetadata> {
+        let mut name = ptr::null_mut();
+        // SAFETY: Swift writes null or one owned C string to the live out-pointer.
+        let code = unsafe { rla_apple_model_metadata(&mut name) };
+        let display_name = take_string(name)?;
+        use crate::{AppleModelVariant as Variant, ModelMetadataSource as Source};
+        let (variant, source) = match code {
+            1 => (Variant::Core2, Some(Source::OsVersion)),
+            2 => (Variant::Core21, Some(Source::OsVersion)),
+            3 => (Variant::Core3, Some(Source::Runtime)),
+            4 => (Variant::CoreAdvanced3, Some(Source::Runtime)),
+            5 => (Variant::Unknown, Some(Source::Runtime)),
+            6 => (Variant::Unknown, None),
+            _ => return None,
+        };
+        Some(crate::ModelMetadata {
+            variant,
+            display_name,
+            source,
+        })
     }
 
     async fn open_session(&self, instructions: Option<&str>) -> Result<Arc<dyn BackendSession>> {

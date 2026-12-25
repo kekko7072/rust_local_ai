@@ -65,3 +65,36 @@ async fn apple_foundation_models_streams_deltas() -> rust_local_ai::Result<()> {
     }
     session.close().await
 }
+
+async fn assert_variant_prompt(
+    expected: rust_local_ai::AppleModelVariant,
+) -> rust_local_ai::Result<()> {
+    use rust_local_ai::ModelMetadataSource;
+
+    let model = detect().await?;
+    let availability = model.availability().await;
+    assert!(availability.available, "{availability:?}");
+    let metadata = model.model_metadata().await.expect("Apple model metadata");
+    assert_eq!(metadata.variant, expected);
+    assert_eq!(metadata.source, Some(ModelMetadataSource::Runtime));
+    assert!(!metadata.display_name.trim().is_empty());
+    let session = model.open_session(None).await?;
+    session
+        .add_query_chunk("Reply with exactly the word blue, in lowercase and without punctuation.")
+        .await?;
+    let output = session.generate(GenerationConfig::default()).await?;
+    assert_eq!(output.text.trim(), "blue");
+    session.close().await
+}
+
+#[tokio::test]
+#[ignore = "requires macOS 27 hardware reporting AFM 3 Core"]
+async fn apple_afm_core3_prompt_regression() -> rust_local_ai::Result<()> {
+    assert_variant_prompt(rust_local_ai::AppleModelVariant::Core3).await
+}
+
+#[tokio::test]
+#[ignore = "requires macOS 27 hardware reporting AFM 3 Core Advanced"]
+async fn apple_afm_core_advanced3_prompt_regression() -> rust_local_ai::Result<()> {
+    assert_variant_prompt(rust_local_ai::AppleModelVariant::CoreAdvanced3).await
+}

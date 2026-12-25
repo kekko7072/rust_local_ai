@@ -304,6 +304,12 @@ The inference core has no UI-framework dependency. A future N-API crate can
 wrap this same core for Electron without reimplementing native adapters in
 TypeScript.
 
+## For AI assistants
+
+The [Universal Local AI skill](https://vezz.io/universal-local-ai/skill.md)
+teaches coding assistants to use this package, and
+[llms.txt](https://vezz.io/universal-local-ai/llms.txt) indexes the ecosystem.
+
 ## License
 
 Licensed under either Apache-2.0 or MIT, at your option.

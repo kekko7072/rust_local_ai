@@ -1,0 +1,30 @@
+[package]
+name = "rust_local_ai_bridge"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.75"
+description = "One small JSON bridge over rust_local_ai, shared by the C ABI and every language binding"
+authors = ["Francesco Vezzani"]
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/kekko7072/rust_local_ai"
+homepage = "https://vezz.io"
+readme = "README.md"
+# Built from this repository by the bindings; not on crates.io.
+publish = false
+
+[lib]
+# cdylib: what Dart, Flutter and other FFI hosts load. rlib: Rust hosts, such
+# as the Node addon, call `Bridge` directly.
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[features]
+default = []
+# Adds the deterministic "fake" backend. For binding tests, never releases.
+testing = ["rust_local_ai/testing"]
+
+[dependencies]
+futures-core = "0.3"
+rust_local_ai = { version = "0.4.0", path = ".." }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "sync", "time", "macros"] }

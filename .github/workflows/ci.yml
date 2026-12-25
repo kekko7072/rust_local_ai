@@ -26,6 +26,11 @@ jobs:
       - run: cargo test --locked
       - run: cargo test --locked --all-features
       - run: cargo check --locked --all-targets --features genui
+      - name: Test the bridge and build the library bindings load
+        run: |
+          cargo clippy --locked -p rust_local_ai_bridge --all-targets --all-features -- -D warnings
+          cargo test --locked -p rust_local_ai_bridge --features testing
+          cargo build --locked -p rust_local_ai_bridge --release
       - run: cargo doc --no-deps --all-features
         env:
           RUSTDOCFLAGS: -D warnings
@@ -42,6 +47,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.75
       - run: cargo check --locked --all-targets
       - run: cargo check --locked --all-targets --all-features
+      - run: cargo check --locked -p rust_local_ai_bridge
   audit:
     name: Security audit
     runs-on: ubuntu-latest

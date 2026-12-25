@@ -19,7 +19,7 @@ provider, or starts a heavyweight inference service.
 
 ```toml
 [dependencies]
-rust_local_ai = "0.3"
+rust_local_ai = "0.4"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 futures-util = "0.3"
 ```
@@ -231,7 +231,7 @@ either package renders the same way in both.
 
 ```toml
 [dependencies]
-rust_local_ai = { version = "0.3", features = ["genui"] }  # or "a2ui"
+rust_local_ai = { version = "0.4", features = ["genui"] }  # or "a2ui"
 ```
 
 ```rust,ignore

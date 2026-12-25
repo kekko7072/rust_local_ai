@@ -35,6 +35,13 @@ pub trait Backend: Send + Sync {
 #[async_trait]
 pub trait BackendSession: Send + Sync {
     async fn add_query_chunk(&self, chunk: &str) -> Result<()>;
+    /// Forgets query text the model has not answered. See
+    /// [`LocalAiSession::discard_pending`](crate::LocalAiSession::discard_pending).
+    async fn discard_pending(&self) -> Result<()> {
+        Err(crate::LocalAiError::UnsupportedCapability {
+            capability: "discard_pending",
+        })
+    }
     async fn generate(&self, config: GenerationConfig) -> Result<AiResponse>;
     async fn generate_stream(&self, config: GenerationConfig) -> Result<ResponseStream>;
     async fn cancel(&self) -> Result<()>;

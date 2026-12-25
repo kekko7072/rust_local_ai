@@ -48,6 +48,7 @@ extern "C" {
         callback: extern "C" fn(*mut c_void, *const c_char) -> i32,
         error: *mut *mut c_char,
     ) -> i32;
+    fn rla_apple_session_discard(opaque: *mut c_void);
     fn rla_apple_session_cancel(session: *mut c_void);
     fn rla_apple_session_destroy(session: *mut c_void);
     fn rla_apple_count_tokens(
@@ -187,6 +188,12 @@ impl BackendSession for AppleSession {
         } else {
             Err(backend_error(None))
         }
+    }
+
+    async fn discard_pending(&self) -> Result<()> {
+        // SAFETY: session handle remains live through `&self`.
+        unsafe { rla_apple_session_discard(self.handle.0) };
+        Ok(())
     }
 
     async fn generate(&self, config: GenerationConfig) -> Result<AiResponse> {

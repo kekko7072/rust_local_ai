@@ -89,6 +89,16 @@ impl LocalAiSession {
         self.inner.backend.add_query_chunk(chunk).await
     }
 
+    /// Forgets query text the model has not answered yet: chunks added since
+    /// the last answer, and the turn of a failed or cancelled generation.
+    ///
+    /// Some backends keep that turn so it can be retried by generating again.
+    /// Call this to move on instead, or the next question is sent along with it.
+    pub async fn discard_pending(&self) -> Result<()> {
+        let _lease = self.acquire_generation()?;
+        self.inner.backend.discard_pending().await
+    }
+
     pub async fn generate(&self, config: GenerationConfig) -> Result<AiResponse> {
         self.require(self.inner.capabilities.text_generation, "text_generation")?;
         require_format(self.inner.capabilities, &config.response_format)?;

@@ -250,6 +250,38 @@ async fn http_errors_keep_the_turn_for_a_retry() {
 }
 
 #[tokio::test]
+async fn a_failed_turn_can_be_discarded() {
+    let calls = Arc::new(Mutex::new(0));
+    let server = Server::start(move |_, _, _, stream| {
+        let mut calls = calls.lock().unwrap();
+        *calls += 1;
+        if *calls == 2 {
+            respond_json(stream, 503, &json!({"error": {"message": "busy"}}));
+        } else {
+            respond_json(stream, 200, &completion("ok"));
+        }
+    });
+    let model = openai_compatible(&server.url, None).unwrap();
+    let session = model.open_session(None).await.unwrap();
+    let config = GenerationConfig::default;
+    session.add_query_chunk("One").await.unwrap();
+    session.generate(config()).await.unwrap();
+    session.add_query_chunk("Two").await.unwrap();
+    session.generate(config()).await.unwrap_err();
+    session.discard_pending().await.unwrap();
+    session.add_query_chunk("Three").await.unwrap();
+    session.generate(config()).await.unwrap();
+    assert_eq!(
+        server.chat_requests()[2]["messages"],
+        json!([
+            {"role": "user", "content": "One"},
+            {"role": "assistant", "content": "ok"},
+            {"role": "user", "content": "Three"},
+        ])
+    );
+}
+
+#[tokio::test]
 async fn cancel_aborts_a_blocking_generation() {
     // The server never answers, like a slow model before its first token.
     let server = Server::start(|_, _, _, stream| {

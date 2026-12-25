@@ -133,6 +133,15 @@ public func rlaAppleSessionAdd(
   #endif
 }
 
+/// Forgets text added since the last generation.
+@_cdecl("rla_apple_session_discard")
+public func rlaAppleSessionDiscard(_ opaque: UnsafeMutableRawPointer?) {
+  #if canImport(FoundationModels)
+  guard #available(macOS 26.0, *), let opaque else { return }
+  _ = Unmanaged<AppleSession>.fromOpaque(opaque).takeUnretainedValue().takePrompt()
+  #endif
+}
+
 #if canImport(FoundationModels)
 @available(macOS 26.0, *)
 private func generationOptions(

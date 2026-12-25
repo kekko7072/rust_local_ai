@@ -387,6 +387,16 @@ impl BackendSession for OpenAiSession {
         Ok(())
     }
 
+    async fn discard_pending(&self) -> Result<()> {
+        self.shared
+            .transcript
+            .lock()
+            .expect("transcript lock")
+            .pending
+            .clear();
+        Ok(())
+    }
+
     async fn generate(&self, config: GenerationConfig) -> Result<AiResponse> {
         self.shared.cancelled.store(false, Ordering::Release);
         let shared = self.shared.clone();

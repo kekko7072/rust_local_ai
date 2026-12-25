@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.0
+
+### Added
+- `LocalAiSession::discard_pending()` forgets a question the model has not
+  answered. After a cancelled or failed generation, some backends keep the
+  turn so it can be retried; without this it was sent along with the next one.
+- `bridge/`: one JSON bridge over this crate with a three-function C ABI, for
+  the bindings in other languages. Built from this repository, not published.
+
 ## 0.3.0
 
 ### Added

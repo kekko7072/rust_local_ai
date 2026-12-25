@@ -135,7 +135,10 @@ impl Backend for WindowsAiBackend {
         };
         Ok(Arc::new(WindowsAiSession {
             shared: Arc::new(Shared {
-                transcript: Mutex::new(transcript),
+                transcript: Mutex::new(Transcript {
+                    answered: transcript.len(),
+                    text: transcript,
+                }),
                 cancelled: AtomicBool::new(false),
                 model_name: self.model_name.clone(),
             }),
@@ -190,8 +193,14 @@ struct WindowsAiSession {
     shared: Arc<Shared>,
 }
 
+struct Transcript {
+    text: String,
+    /// How much of `text` is settled: instructions and answered turns.
+    answered: usize,
+}
+
 struct Shared {
-    transcript: Mutex<String>,
+    transcript: Mutex<Transcript>,
     cancelled: AtomicBool,
     model_name: Arc<Mutex<Option<String>>>,
 }
@@ -202,7 +211,7 @@ type Sink = Box<dyn Fn(&str) -> bool + Send + Sync>;
 impl Shared {
     /// Runs one generation, sending text deltas to `sink` when streaming.
     fn generate_blocking(&self, config: GenerationConfig, sink: Option<Sink>) -> Result<String> {
-        let prompt = HSTRING::from(self.transcript.lock().expect("transcript lock").as_str());
+        let prompt = HSTRING::from(&self.transcript.lock().expect("transcript lock").text);
 
         let model = wait(
             &LanguageModel::CreateAsync().map_err(win_error)?,
@@ -266,10 +275,10 @@ impl Shared {
         let _ = model.Close();
 
         let text = result?;
-        self.transcript
-            .lock()
-            .expect("transcript lock")
-            .push_str(&format!("\n\n{text}\n\n"));
+        let mut transcript = self.transcript.lock().expect("transcript lock");
+        transcript.text.push_str(&format!("\n\n{text}\n\n"));
+        transcript.answered = transcript.text.len();
+        drop(transcript);
         Ok(text)
     }
 
@@ -378,7 +387,15 @@ impl BackendSession for WindowsAiSession {
             .transcript
             .lock()
             .expect("transcript lock")
+            .text
             .push_str(chunk);
+        Ok(())
+    }
+
+    async fn discard_pending(&self) -> Result<()> {
+        let mut transcript = self.shared.transcript.lock().expect("transcript lock");
+        let answered = transcript.answered;
+        transcript.text.truncate(answered);
         Ok(())
     }
 

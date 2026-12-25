@@ -124,6 +124,11 @@ impl BackendSession for FakeSession {
         Ok(())
     }
 
+    async fn discard_pending(&self) -> Result<()> {
+        self.prompt.lock().expect("fake lock").clear();
+        Ok(())
+    }
+
     async fn generate(&self, _: GenerationConfig) -> Result<AiResponse> {
         while self.state.generation_blocked.load(Ordering::Acquire) {
             YieldNow(false).await;

@@ -97,7 +97,7 @@ dependencies = [
 
 [[package]]
 name = "rust_local_ai"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "a2ui-types",
  "async-trait",
@@ -107,6 +107,17 @@ dependencies = [
  "serde_json",
  "tokio",
  "windows-core",
+]
+
+[[package]]
+name = "rust_local_ai_bridge"
+version = "0.1.0"
+dependencies = [
+ "futures-core",
+ "rust_local_ai",
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]
